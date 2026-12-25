@@ -1,5 +1,4 @@
 from pathlib import Path
-import re
 import pandas as pd
 import streamlit as st
 
@@ -16,19 +15,7 @@ def load():
     return pd.read_parquet(root / "view.parquet")
 
 
-def metrics(frame):
-    buyers = frame.buyer.value_counts()
-    return pd.Series(
-        {
-            "Orders": len(frame),
-            "GMV": frame.gmv.sum(),
-            "AOV": frame.gmv.mean(),
-            "CM / order": frame.cm.mean(),
-            "Repeat %": 100 * (buyers >= 2).mean(),
-            "On time %": 100 * frame.ontime.mean(),
-            "Total CM": frame.cm.sum(),
-        }
-    )
+from kpis import metrics
 
 
 def breakdown(frame, key):
@@ -366,62 +353,6 @@ elif page == "Outlook":
         "Last weekly volume carried forward. Rolling one-step mean absolute error was 55 orders versus 77.5 and 89.1 for two- and four-week averages. Four validation weeks give limited evidence. Assumes unchanged fees and coverage."
     )
 else:
+    from night_owl import render
 
-    st.caption(
-        "Local keyword chat • uses sidebar filters. Try “Compare margin by city”, “Night repeat in Mumbai” or “Orders by week”."
-    )
-
-    def answer(q):
-        q = q.lower()
-        f = df
-        for key in ["city", "band", "arm"]:
-            hits = [v for v in load()[key].unique() if v.lower().replace("_", " ") in q]
-            if hits:
-                f = f[f[key].isin(hits)]
-        w = re.search(r"week\s+(\d+)", q)
-        if w:
-            f = f[f.week == int(w[1])]
-        if f.empty:
-            return "No matching deliveries. Check filters."
-        choices = {
-            "margin": "CM / order",
-            "profit": "Total CM",
-            "gmv": "GMV",
-            "aov": "AOV",
-            "repeat": "Repeat %",
-            "on time": "On time %",
-            "on-time": "On time %",
-            "order": "Orders",
-        }
-        metric = next((v for k, v in choices.items() if k in q), None)
-        if not metric:
-            return "Supported metrics include orders, GMV, AOV, margin, profit, repeat and on-time."
-        key = next(
-            (
-                k
-                for term, k in [
-                    ("city", "city"),
-                    ("cities", "city"),
-                    ("week", "week"),
-                    ("store", "store_id"),
-                    ("hour", "hour"),
-                    ("group", "arm"),
-                    ("band", "band"),
-                ]
-                if term in q
-            ),
-            "band",
-        )
-        return (
-            breakdown(f, key)[metric]
-            .map(lambda v: f"{v:,.2f}")
-            .rename(metric)
-            .to_frame()
-        )
-
-    for q in st.session_state.get("history", []):
-        st.chat_message("user").write(q)
-        st.chat_message("assistant").write(answer(q))
-    if q := st.chat_input("Ask about deliveries"):
-        st.session_state.setdefault("history", []).append(q)
-        st.rerun()
+    render(df, metrics, selection)
