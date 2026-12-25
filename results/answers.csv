@@ -1,0 +1,32 @@
+Question,Answer,SQL
+"1 Delivered orders, 16 weeks"," delivered
+    316981",SELECT count(*) AS delivered FROM d;
+2 Net GMV since launch (INR)," position      city       net_gmv
+        1 Bengaluru 32,123,771.74
+        2    Mumbai 29,164,027.49
+        3  Gurugram 17,017,372.66
+        4 Hyderabad 16,815,852.52","SELECT rank() OVER (ORDER BY sum(net) DESC) AS position, city, round(sum(net),2) AS net_gmv FROM post GROUP BY city ORDER BY position;"
+3 Night share (%)," night_pct
+  16.89039","SELECT round(100*avg((band='Night')::INT),5) AS night_pct FROM post;"
+4 AOV (INR)," band      aov
+  Day 575.3008
+Night  475.076","SELECT band, round(avg(gmv),4) AS aov FROM post GROUP BY band ORDER BY band;"
+5 On time (%)," band  on_time_pct
+  Day       66.584
+Night      80.3122","SELECT band, round(100*avg(ontime),4) AS on_time_pct FROM post GROUP BY band ORDER BY band;"
+6 Contribution per order (INR)," band    margin
+  Day  97.17428
+Night -21.52177","SELECT band, round(avg(cm),5) AS margin FROM post GROUP BY band ORDER BY band;"
+7 Lowest night margin (INR/order),"     city    margin
+Hyderabad -52.14309","SELECT city, round(avg(cm),5) AS margin FROM nights GROUP BY city ORDER BY avg(cm) LIMIT 1;"
+8 Night repeat (%)," repeat_pct
+   85.71588","SELECT round(100*avg((orders>=2)::INT),5) AS repeat_pct FROM (SELECT customer_id,count(*) AS orders FROM nights GROUP BY customer_id);"
+9 Refunds as share of GMV (%)," band  refund_pct
+  Day      1.8104
+Night     2.71875","SELECT band,round(100*sum(refund)/sum(gmv),5) AS refund_pct FROM post GROUP BY band ORDER BY band;"
+10 Duplicate records removed," duplicates
+       3702",SELECT count(*)-count(DISTINCT order_id) AS duplicates FROM raw;
+11 Raw UTC records," utc_rows
+   102224","SELECT count(*) AS utc_rows FROM raw WHERE ends_with(created_at,'Z');"
+12 Night frequency and lift (%),"    free  control  lift_pct
+0.746706 0.650129 14.854998","WITH rates AS (SELECT experiment_group, count(order_id)*1.0/count(DISTINCT u.customer_id) AS rate FROM users u LEFT JOIN nights n USING(customer_id) GROUP BY experiment_group), arms AS (SELECT max(rate) FILTER (WHERE experiment_group='free_delivery') AS free, max(rate) FILTER (WHERE experiment_group='control') AS control FROM rates) SELECT free,control,100*(free/control-1) AS lift_pct FROM arms;"

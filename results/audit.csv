@@ -1,0 +1,8 @@
+Issue,Affected,Before,After,Action
+UTC stamps,102224,340249,340249,Add 330 minutes to Z timestamps only
+City variants,102359,340249,340249,Use store city after matching store ID
+Outside home city,917,340249,340249,"Keep service city for sales, home city for balance"
+Duplicate records,3702,340249,336547,"Verify normalized copies agree, keep one per ID"
+Test,900,336547,335647,Drop flagged transactions
+Cancelled,8661,335647,326986,Exclude from fulfilled sales
+Refund records,10005,326986,316981,Strip -R and attach absolute amount to original delivery
