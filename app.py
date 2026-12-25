@@ -44,75 +44,237 @@ def show(data):
     )
 
 
-st.sidebar.title("◒  Night Owl")
-st.sidebar.caption("Zippto  /  OPERATIONS RESEARCH")
+import base64
+import altair as alt
+
+st.html(Path("midnight.css"))
+owl = base64.b64encode(Path("owl.svg").read_bytes()).decode()
+st.sidebar.html(
+    f"""<div class="brand"><img width="62" height="56" alt="" src="data:image/svg+xml;base64,{owl}"><b>Zippto</b>Night Owl</div>"""
+)
+nav = {
+    "Performance": ("home", "Overview"),
+    "Unit economics": ("bar_chart", "Unit economics"),
+    "Fee experiment": ("science", "Fee experiment"),
+    "12 answers": ("table_rows", "12 answers"),
+    "Quality & AI": ("verified", "Quality & AI"),
+    "Outlook": ("trending_up", "Outlook"),
+    "Ask the data": ("chat", "Ask the data"),
+}
 page = st.sidebar.radio(
     "Workspace",
-    [
-        "Performance",
-        "Unit economics",
-        "Fee experiment",
-        "12 answers",
-        "Quality & AI",
-        "Outlook",
-        "Ask the data",
-    ],
+    list(nav),
+    format_func=lambda k: f":material/{nav[k][0]}:  {nav[k][1]}",
+    label_visibility="collapsed",
 )
 st.sidebar.divider()
+st.sidebar.download_button(
+    "Research report",
+    Path("Report.pdf").read_bytes(),
+    "Report.pdf",
+    icon=":material/download:",
+    width="stretch",
+)
+st.sidebar.caption("Night window · 00:00–04:00 IST  \nWeek 1 starts 28 Sep 2026")
 df = load()
 if page in ["Performance", "Ask the data"]:
-    st.sidebar.caption("FILTERS  /  Delivered orders")
-    for key, label in [
-        ("city", "City"),
-        ("band", "Hour band"),
-        ("week", "Launch week"),
-        ("arm", "Experiment group"),
-    ]:
-        val = st.sidebar.selectbox(label, ["All", *sorted(df[key].unique())])
+    hero = st.empty()
+    bar = st.columns([1, 1, 1, 1.15, 0.87], vertical_alignment="bottom")
+    selection = {}
+    for i, (key, label, all_label) in enumerate(
+        [
+            ("city", "City", "All cities"),
+            ("band", "Hour band", "All hours"),
+            ("week", "Launch week", "All weeks"),
+            ("arm", "Experiment group", "Both groups"),
+        ]
+    ):
+
+        def fmt(v, all_label=all_label, key=key):
+            if v == "All":
+                return all_label
+            return f"Week {v}" if key == "week" else str(v).replace("_", " ").title()
+
+        options = ["All", *sorted(df[key].unique())]
+        val = bar[i].selectbox(
+            label,
+            options,
+            index=(
+                options.index("Night") if key == "band" and page == "Performance" else 0
+            ),
+            format_func=fmt,
+        )
+        selection[key] = val
         if val != "All":
             df = df[df[key] == val]
     if df.empty:
         st.warning("No deliveries match these filters.")
         st.stop()
+    band = selection["band"]
+    title = (
+        {
+            "All": "Delivery overview",
+            "Night": "Night delivery overview",
+            "Day": "Day delivery overview",
+        }[band]
+        if page == "Performance"
+        else "Ask the data"
+    )
+    span = {"All": "All hours", "Night": "00:00–04:00", "Day": "04:00–24:00"}[band]
+    dates = "28 Sep – 22 Nov 2026"
+    if selection["week"] != "All":
+        start = pd.Timestamp("2026-09-28") + pd.Timedelta(
+            weeks=int(selection["week"]) - 1
+        )
+        dates = f"{start:%d %b} – {start+pd.Timedelta(days=6):%d %b %Y}"
+    art = base64.b64encode(Path("skyline.png").read_bytes()).decode()
+    hero.html(
+        f'<div class="hero"><img alt="" src="data:image/png;base64,{art}"><div><strong>{title}</strong>{dates} &nbsp; • &nbsp; {span} IST</div></div>'
+    )
+    weekly = breakdown(df, "week")
+    bar[-1].download_button(
+        "Export",
+        weekly.to_csv(),
+        "weekly.csv",
+        icon=":material/download:",
+        type="primary",
+        width="stretch",
+    )
 else:
-    st.sidebar.caption("Full study • fixed scope for comparability")
-st.sidebar.caption("00:00–03:59 IST  /  Night\n\nWeek 1 starts 28 Sep 2026")
-st.sidebar.download_button(
-    "Download research report", Path("Report.pdf").read_bytes(), "Report.pdf"
-)
-st.caption(
-    "Zippto   /   NIGHT DELIVERY                                      28 SEP – 22 NOV 2026   •   INR"
-)
+    st.caption("ZIPPTO   /   NIGHT OWL       •       FULL STUDY     /     INR")
 if page == "Performance":
-    st.title("Delivery performance")
     m = metrics(df)
-    for col, (name, v) in zip(st.columns(6), m.iloc[:6].items()):
-        display = (
-            f"{v:,.0f}"
-            if name == "Orders"
-            else (
-                f"{v:.2f}%"
-                if "%" in name
-                else f"₹{v:,.2f}" if name != "GMV" else f"₹{v/1e5:,.2f}L"
+    with st.container(key="cards"):
+        for col, (name, v) in zip(st.columns(6, gap="small"), m.iloc[:6].items()):
+            display = (
+                f"{v:,.0f}"
+                if name == "Orders"
+                else (
+                    f"{v:.2f}%"
+                    if "%" in name
+                    else (
+                        f"₹{v/1e5:,.2f}L"
+                        if name == "GMV"
+                        else ("−" if v < 0 else "") + f"₹{abs(v):,.2f}"
+                    )
+                )
+            )
+            col.metric(
+                {
+                    "Orders": (band + " orders" if band != "All" else "Orders"),
+                    "AOV": "Avg. order value",
+                    "Repeat %": "Repeat rate",
+                    "On time %": "On time",
+                }.get(name, name),
+                display,
+            )
+    default = band == "Night" and all(
+        selection[k] == "All" for k in ["city", "arm", "week"]
+    )
+    a, b = st.columns([1.12, 1])
+    with a, st.container(key="panelTrend"):
+        if default:
+            st.subheader("Orders per assigned user")
+            st.caption("Weekly night orders · includes users with zero purchases")
+            trend = (
+                table("experiment")
+                .tail(8)[["Control", "Free"]]
+                .rename(columns={"Free": "Free delivery"})
+                .reset_index(drop=True)
+            )
+            trend["Week"] = ["W" + str(i) for i in range(1, 9)]
+            trend = trend.melt("Week", var_name="Group", value_name="Orders")
+            chart = (
+                alt.Chart(trend)
+                .mark_line(
+                    point=alt.OverlayMarkDef(filled=True, size=64), strokeWidth=3
+                )
+                .encode(
+                    x=alt.X("Week:O", title=None, axis=alt.Axis(labelAngle=0)),
+                    y=alt.Y("Orders:Q", title=None, scale=alt.Scale(zero=False)),
+                    color=alt.Color(
+                        "Group:N",
+                        scale=alt.Scale(
+                            domain=["Free delivery", "Control"],
+                            range=["#C6A0FA", "#81EDC5"],
+                        ),
+                        legend=alt.Legend(orient="top", title=None),
+                    ),
+                    tooltip=["Week", "Group", alt.Tooltip("Orders:Q", format=".5f")],
+                )
+            )
+        else:
+            st.subheader("Weekly deliveries")
+            st.caption("Delivered orders in the current selection")
+            chart = (
+                alt.Chart(weekly.reset_index())
+                .mark_bar(color="#C6A0FA", size=32)
+                .encode(
+                    x=alt.X("week:O", title="Launch week", axis=alt.Axis(labelAngle=0)),
+                    y=alt.Y("Orders:Q", title=None),
+                    tooltip=["week", "Orders"],
+                )
+            )
+        st.altair_chart(
+            chart.properties(height=212, background="transparent"), width="stretch"
+        )
+    cities = (
+        breakdown(df, "city").reset_index().rename(columns={"CM / order": "Margin"})
+    )
+    with b, st.container(key="panelCity"):
+        st.subheader("Margin per order by city")
+        st.caption("Contribution after store costs · INR")
+        base = alt.Chart(cities).encode(
+            y=alt.Y(
+                "city:N",
+                sort=cities.sort_values("Margin", ascending=False).city.tolist(),
+                title=None,
+                axis=alt.Axis(labelFontSize=13),
+            ),
+            x=alt.X(
+                "Margin:Q",
+                axis=alt.Axis(tickCount=5),
+                title=None,
+                scale=alt.Scale(
+                    domain=[
+                        min(0, cities.Margin.min()) * 1.35,
+                        max(0, cities.Margin.max()) * 1.35,
+                    ]
+                ),
+            ),
+            tooltip=["city", alt.Tooltip("Margin:Q", format=".2f")],
+        )
+        bars = base.mark_bar(size=25, cornerRadius=4).encode(
+            color=alt.condition(
+                "datum.Margin < 0", alt.value("#FFA4B3"), alt.value("#81EDC5")
             )
         )
-        col.metric(name, display, border=True)
-    st.caption(
-        "Repeat counts buyers with 2+ deliveries within the current selection. L = lakh. Margin includes allocated store costs."
+        labels = base.mark_text(dx=-5, align="right", color="#fff", fontSize=13).encode(
+            text=alt.Text("Margin:Q", format=".2f")
+        )
+        positive = base.mark_text(dx=5, align="left", color="#fff", fontSize=13).encode(
+            text=alt.Text("Margin:Q", format=".2f")
+        )
+        st.altair_chart(
+            (
+                bars
+                + labels.transform_filter("datum.Margin < 0")
+                + positive.transform_filter("datum.Margin >= 0")
+            ).properties(height=212, background="transparent"),
+            width="stretch",
+        )
+    insight = (
+        "Free delivery lifted night orders per assigned user by 14.85%, but the gap closed by week 8."
+        if default
+        else f"These deliveries generated {'a loss of' if m['Total CM']<0 else 'a contribution of'} ₹{abs(m['Total CM']):,.2f} after store costs."
     )
-    a, b = st.columns([3, 2])
-    with a:
-        st.subheader("Weekly trend")
+    st.html(f'<div class="note"><b>✧ &nbsp; Insight</b>{insight}</div>')
+    st.caption(
+        "Repeat counts buyers with 2+ deliveries in this selection. L = lakh. Margin includes allocated store costs."
+    )
+    with st.expander("Explore weekly metrics"):
         choice = st.selectbox("Metric", m.index)
-        trend = breakdown(df, "week")[choice]
-        if len(trend)>1:
-            st.line_chart(trend, color="#087F76", height=230)
-        else:
-            st.bar_chart(trend, height=230)
-    with b:
-        st.subheader("Contribution per order")
-        st.caption("INR by service city")
-        st.bar_chart(breakdown(df, "city")["CM / order"], color="#4A65A1", height=300)
+        st.bar_chart(weekly[choice], height=230, color="#C6A0FA")
     st.subheader("Drill into operations")
     show(breakdown(df, "city"))
     city = st.selectbox("Select city", sorted(df.city.unique()))
@@ -122,9 +284,7 @@ if page == "Performance":
         "Select store for hourly detail", sorted(sub.store_id.unique())
     )
     show(breakdown(sub[sub.store_id == store], "hour"))
-    st.download_button(
-        "Export weekly KPIs", breakdown(df, "week").to_csv(), "weekly.csv"
-    )
+
 elif page == "Unit economics":
     st.title("Where the margin goes")
     st.write(
@@ -157,7 +317,7 @@ elif page == "Fee experiment":
         "The waiver added 0.0966 night orders per assigned user but reduced contribution before fixed costs by ₹12.48 per user."
     )
     s = table("experiment").set_index("Metric")
-    st.line_chart(s.tail(8)[["Control", "Free"]], color=["#4A65A1", "#087F76"])
+    st.line_chart(s.tail(8)[["Control", "Free"]], color=["#C6A0FA", "#81EDC5"])
     st.caption(
         "Weekly night orders per assigned user. Week 8 shows essentially no gap. The late vs early comparison pairs weeks within each user."
     )
@@ -206,7 +366,7 @@ elif page == "Outlook":
         "Last weekly volume carried forward. Rolling one-step mean absolute error was 55 orders versus 77.5 and 89.1 for two- and four-week averages. Four validation weeks give limited evidence. Assumes unchanged fees and coverage."
     )
 else:
-    st.title("Ask the data")
+
     st.caption(
         "Local keyword chat • uses sidebar filters. Try “Compare margin by city”, “Night repeat in Mumbai” or “Orders by week”."
     )

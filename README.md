@@ -32,7 +32,7 @@ Alternatively run `python build.py path/to/zippto_night_owl_v1.1.zip` to use a l
 2. Apply hourly rider and packaging charges. Allocate ₹2,300 per enabled store-night using a complete calendar. A zero-order night would be pooled within its store-week. An entirely empty store-week stops the build to avoid silent cost loss. No such nights occurred.
 3. DuckDB runs questions.sql against raw, d (all cleaned deliveries), post, nights and users. An independent SQL calculation reconciles aggregate night contribution to within a paisa.
 4. SciPy and NumPy compare treatment arms using all 42,000 assignments. The report covers ratio uncertainty, robust covariate adjustment, novelty and limitations. The forecast is a short-history baseline.
-5. Streamlit presents the launch period. Choose sidebar filters on Performance, then drill from city to store and hour. Experiment tables deliberately retain all assignments. Ask the data uses a keyword parser, without an external language model. Supported breakdowns include city, week, store, hour, group and band. Try “Night margin by city” or “Repeat by group”.
+5. Streamlit presents the launch period. Choose the filters above the cards on Overview (Night by default), then drill from city to store and hour. Experiment tables deliberately retain all assignments. Ask the data uses a keyword parser, without an external language model. Supported breakdowns include city, week, store, hour, group and band. Try “Night margin by city” or “Repeat by group”.
 6. The Streamlit test exercises all pages, stacked filters and chat. The report contains the one-page CFO memo, AI error and SQL answer table.
 
 ## Hosting
