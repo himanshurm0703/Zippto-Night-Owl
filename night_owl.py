@@ -166,6 +166,8 @@ def matcher():
 
 def classify(q, model):
     # Exact business terms take priority over an approximate language match.
+    if re.search(r"\blost\b|loses? the most|most (?:money|loss)|biggest loss|largest loss|total losses", q):
+        return ("CM / order" if re.search(r"per (?:night |day )?(?:order|delivery)|on average", q) else "Total CM"), "Metric rule"
     rules = [
         (
             "experiment",
@@ -251,7 +253,7 @@ def answer(question, df, metrics, model=None, previous=None):
         (r"all 16 weeks", 1),
     ]:
         if re.search(pattern, q) and not re.search(
-            "mumbai|hyderabad|bengaluru|gurugram|week [1-8]", q
+            r"mumbai|hyderabad|bengaluru|gurugram|\b(?:weeks?|w)\s*\d|\d\s*[ap]m|\d:\d", q
         ):
             return answer(f"Q{number}", df, metrics)
     if re.search(
@@ -270,9 +272,39 @@ def answer(question, df, metrics, model=None, previous=None):
         if re.search(r"\b" + b.lower() + r"(?:s|time)?\b", q)
     ]
     arms = [v for v in ["free_delivery", "control"] if v.replace("_", " ") in q]
-    weeks = [int(x) for x in re.findall(r"\b(?:week\s*|w)(\d+)", q)]
-    if any(w < 1 or w > 8 for w in weeks):
-        return msg("Launch weeks run from 1 to 8.")
+    weeks = []
+    for start, sep, end in re.findall(
+        r"\b(?:weeks?\s*|w)(\d+)(?:\s*(to|through|until|[-–—]|and|vs\.?|,)\s*(?:weeks?\s*|w)?(\d+))?", q
+    ):
+        first, last = int(start), int(end or start)
+        if not (1 <= first <= 8 and 1 <= last <= 8):
+            return msg("Launch weeks run from 1 to 8.")
+        if sep in ("and", "vs", "vs.", ",") and "between" not in q:
+            weeks.extend([first, last])
+        elif last < first:
+            return msg("Enter the earlier week first, for example weeks 1–4.")
+        else:
+            weeks.extend(range(first, last + 1))
+    if re.search(r"\bweeks?\s+\d", q) and re.search(r"\d\s*,\s*\d\s*(?:,|and)", q):
+        return msg("Please use a range like weeks 1–4 or compare two named weeks.")
+    hours = []
+    clocks = re.findall(r"\b(\d{1,2})(?::(\d\d))?\s*([ap]\.?m\.?)(?!\w)", q)
+    if not clocks:
+        clocks = [(h, m, "") for h, m in re.findall(r"\b(\d{1,2}):(\d\d)\b", q)]
+    clock_range = re.search(
+        r"\b(?:before|after|between|from|until|since|to)\s+\d{1,2}(?:\s*[ap]m|:)|\d\s*(?:to|[-–]|and)\s*\d+\s*[ap]m", q
+    )
+    if clocks and (len(clocks) > 1 or clock_range or "utc" in q):
+        return msg("Please specify one hourly bucket, for example at 2 AM IST.")
+    if not clocks and re.search(r"\bat\s+\d+\b", q):
+        return msg("Please specify AM or PM, for example at 2 AM IST.")
+    for h, minute, suffix in clocks:
+        hour = int(h)
+        if minute not in ("", "00") or (suffix and not 1 <= hour <= 12) or hour > 23:
+            return msg("Use a whole hour, for example 2 AM or 02:00 IST.")
+        if suffix:
+            hour = hour % 12 + (12 if suffix.startswith("p") else 0)
+        hours.append(hour)
     follow = previous and (
         re.match(r"^(and |what about|how about|same |why\b|what if|instead|now )", q)
         or q.strip("? ") in [c.lower() for c in cities]
@@ -281,6 +313,7 @@ def answer(question, df, metrics, model=None, previous=None):
         cities = cities or previous["cities"]
         bands = bands or previous["bands"]
         weeks = weeks or previous["weeks"]
+        hours = hours or previous.get("hours", [])
         arms = arms or previous["arms"]
     if re.search(
         r"\b(late|delays|cancelled|refunds|future|next week|next month|last year|product|category|skus|discount|tips|median|salary|age|distance)\b",
@@ -302,7 +335,7 @@ def answer(question, df, metrics, model=None, previous=None):
             )
         mode, route = "cost", "Follow-up"
     elif follow and not re.search(
-        r"orders|margin|profit|cost|repeat|aov|gmv|time|sales|delivery fee|volume|experiment|break",
+        r"lost|loss|orders|margin|profit|cost|repeat|aov|gmv|time|sales|delivery fee|volume|experiment|break",
         q,
     ):
         mode, route = previous["mode"], "Follow-up"
@@ -324,6 +357,8 @@ def answer(question, df, metrics, model=None, previous=None):
         return msg(
             "I’m unsure which measure you mean. Try orders, GMV, AOV, margin, repeat rate, on-time rate, break-even or the fee experiment."
         )
+    if hours and mode in ("experiment", "break", "cost", "scenario"):
+        return msg("This analysis requires full nights. Remove the hour and try again.")
     if mode == "experiment":
         if (
             cities
@@ -411,6 +446,7 @@ def answer(question, df, metrics, model=None, previous=None):
         ("city", cities),
         ("band", bands),
         ("week", weeks),
+        ("hour", hours),
         ("arm", arms),
     ]:
         if values:
@@ -442,6 +478,8 @@ def answer(question, df, metrics, model=None, previous=None):
         group = "band"
     if follow and not group:
         group = previous.get("group")
+    if not group and len(weeks) > 1:
+        group = "week"
     if not group and not bands and f.band.nunique() > 1:
         group = "band"
     fmt = lambda v: (
@@ -459,7 +497,10 @@ def answer(question, df, metrics, model=None, previous=None):
             values = values.sort_values(ascending=False)
         data = values.to_frame()
         text += f" Highest: **{values.idxmax()}** ({fmt(values.max())}). Lowest: **{values.idxmin()}** ({fmt(values.min())})."
-    labels = []
+        if mode in ("Total CM", "CM / order") and values.min() < 0:
+            unit = "total" if mode == "Total CM" else "per order"
+            text += f" Largest loss ({unit}) — **{values.idxmin()}** ({money(values.min())})."
+    labels = [f"{h:02d}:00–{h+1:02d}:00 IST" for h in hours]
     for key, all_label in [
         ("city", "All cities"),
         ("band", "All hours"),
@@ -481,7 +522,7 @@ def answer(question, df, metrics, model=None, previous=None):
         route=route,
         method="view.parquet · " + FORMULA[mode],
         context=dict(
-            mode=mode, cities=cities, bands=bands, weeks=weeks, arms=arms, group=group
+            mode=mode, cities=cities, bands=bands, weeks=weeks, hours=hours, arms=arms, group=group
         ),
     )
 
